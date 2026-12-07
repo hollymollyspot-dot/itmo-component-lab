@@ -1,0 +1,41 @@
+name: Test and publish Docker image
+on:
+  push:
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and test
+        shell: bash
+        run: |
+          set -euo pipefail
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/itmo-component-lab:508949"
+          docker build --platform linux/amd64 -t "$IMAGE" .
+          DATA=$(mktemp -d)
+          check() {
+            actual=$(docker run --rm --network none --mount "type=bind,source=$DATA,target=/data,readonly" "$IMAGE")
+            test "$actual" = "$1"
+          }
+          check 508949-0-0-0
+          mkdir -p "$DATA/docs/old" "$DATA/empty"
+          truncate -s 100 "$DATA/a.txt"
+          truncate -s 500 "$DATA/b.txt"
+          truncate -s 200 "$DATA/docs/c.txt"
+          truncate -s 50 "$DATA/docs/old/d.txt"
+          check 508949-4-3-850
+          touch "$DATA/zero file"
+          ln -s a.txt "$DATA/link"
+          check 508949-5-3-850
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE"
+          docker logout ghcr.io
